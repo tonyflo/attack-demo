@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run in an Ubuntu desktop terminal. The file-lock sequence is a visual simulation.
-bash <<'UBUNTU_DEMO'
+(
 set -euo pipefail
 
 desktop_dir="$HOME/Desktop"
@@ -55,7 +55,6 @@ bind(gtk, [
     ("gtk_window_set_title", None, Pointer, String),
     ("gtk_window_set_default_size", None, Pointer, Integer, Integer),
     ("gtk_window_set_position", None, Pointer, Integer),
-    ("gtk_window_maximize", None, Pointer),
     ("gtk_container_add", None, Pointer, Pointer),
     ("gtk_container_set_border_width", None, Pointer, Unsigned),
     ("gtk_box_new", Pointer, Integer, Integer),
@@ -82,29 +81,33 @@ bind(gobject, [
 ])
 
 CSS = b"""
-#simulation { background-color: #160b11; color: #fff1f2; }
-#simulation.finished { background-color: #31101d; }
-#simulation label { color: #fff1f2; }
+#simulation { background-color: #08110e; color: #edf7ed; }
+#simulation label { color: #edf7ed; }
 #simulation .badge {
-  color: #fff1f2; background-color: #642236; border: 1px solid #b85a6f;
-  border-radius: 5px; padding: 6px 10px; font-weight: bold;
+  color: #ffd9d5; background-color: #37151a; border: 1px solid #af4347;
+  border-radius: 5px; padding: 8px 13px;
+  font-family: monospace; font-size: 21px; font-weight: bold;
 }
-#simulation .muted { color: #dbc0c6; }
-#simulation .panel { background-color: #21131c; border: 1px solid #58313d; border-radius: 10px; }
-#simulation.finished .warning { background-color: #380e1c; border-color: #df405d; }
-#simulation .status, #simulation .clock, #simulation .locked { color: #ff7189; }
-#simulation .status, #simulation .count, #simulation .file { font-family: monospace; }
-#simulation .headline { font-size: 59px; font-weight: bold; }
-#simulation .clock { font-family: monospace; font-size: 74px; font-weight: bold; }
-#simulation .file { font-size: 18px; }
-#simulation .count { font-size: 15px; font-weight: bold; }
+#simulation .muted { color: #a7c5b1; font-size: 19px; }
+#simulation .panel { background-color: #0d1914; border: 1px solid #3c624f; border-radius: 7px; }
+#simulation .warning { background-color: #1a1416; border-color: #6d373d; }
+#simulation.finished .warning { background-color: #2c1116; border-color: #de555e; }
+#simulation .status, #simulation .count, #simulation .file,
+#simulation .file-state, #simulation .headline, #simulation .clock { font-family: monospace; }
+#simulation .status { color: #ff827a; font-size: 19px; font-weight: bold; }
+#simulation .headline { color: #fff0ed; font-size: 67px; font-weight: bold; }
+#simulation .clock { color: #ff686e; font-size: 88px; font-weight: bold; }
+#simulation .file { color: #a5f7bb; font-size: 22px; }
+#simulation .file-state { color: #a7c5b1; font-size: 17px; }
+#simulation .locked { color: #ff827a; font-weight: bold; }
+#simulation .count { color: #c8f5d7; font-size: 19px; font-weight: bold; }
 #simulation progressbar trough {
-  min-height: 8px; background-image: none; background-color: #412733;
-  border-color: #412733; box-shadow: none;
+  min-height: 8px; background-image: none; background-color: #20372b;
+  border-color: #20372b; box-shadow: none;
 }
 #simulation progressbar progress {
-  min-height: 8px; background-image: none; background-color: #ff647e;
-  border-color: #ff647e; box-shadow: none;
+  min-height: 8px; background-image: none; background-color: #70ed9d;
+  border-color: #70ed9d; box-shadow: none;
 }
 """
 
@@ -161,8 +164,8 @@ class Simulation:
 
         self.window = gtk.gtk_window_new(0)
         gtk.gtk_widget_set_name(self.window, b"simulation")
-        gtk.gtk_window_set_title(self.window, b"File access notice")
-        gtk.gtk_window_set_default_size(self.window, 1050, 570)
+        gtk.gtk_window_set_title(self.window, b"System alert")
+        gtk.gtk_window_set_default_size(self.window, 1120, 620)
         gtk.gtk_window_set_position(self.window, 1)
         self.window_style = gtk.gtk_widget_get_style_context(self.window)
 
@@ -170,7 +173,7 @@ class Simulation:
         gtk.gtk_container_set_border_width(root, 23)
         gtk.gtk_container_add(self.window, root)
         header = gtk.gtk_box_new(HORIZONTAL, 15)
-        pack(header, label("FILE ACCESS NOTICE", b"badge"))
+        pack(header, label("MALWARE INFECTION DETECTED", b"badge"))
         pack(root, header)
 
         panels = gtk.gtk_box_new(HORIZONTAL, 16)
@@ -178,8 +181,8 @@ class Simulation:
         pack(root, panels, True)
 
         warning = panel(panels, 18, b"warning")
-        self.status = label("ACTIVITY DETECTED", b"status")
-        self.heading = label("Locking\nfiles", b"headline")
+        self.status = label("FILE LOCKING IN PROGRESS", b"status")
+        self.heading = label("SYSTEM\nINFECTED", b"headline")
         self.description = label("File access is being restricted.", b"muted")
         gtk.gtk_label_set_line_wrap(self.description, True)
         self.clock = label(countdown_text(self.seconds), b"clock")
@@ -197,8 +200,8 @@ class Simulation:
         pack(files, self.progress)
         for name in SAMPLE_FILES:
             row = gtk.gtk_box_new(HORIZONTAL, 8)
-            filename = label(name, b"file")
-            state = label("PENDING", b"muted")
+            filename = label("> " + name, b"file")
+            state = label("PENDING", b"file-state")
             pack(row, filename, True)
             pack(row, state)
             pack(files, row)
@@ -214,7 +217,7 @@ class Simulation:
 
     def show_next_file(self, _data):
         filename, state = self.file_rows[self.locked]
-        set_text(filename, SAMPLE_FILES[self.locked] + ".locked")
+        set_text(filename, "> " + SAMPLE_FILES[self.locked] + ".locked")
         set_text(state, "LOCKED")
         style(state, b"locked")
         self.locked += 1
@@ -245,7 +248,6 @@ def main():
     gtk.gtk_css_provider_load_from_data(provider, CSS, -1, None)
     gtk.gtk_style_context_add_provider_for_screen(gdk.gdk_screen_get_default(), provider, 600)
     simulation = Simulation()
-    gtk.gtk_window_maximize(simulation.window)
     gtk.gtk_widget_show_all(simulation.window)
     simulation.start()
     gtk.gtk_main()
@@ -270,4 +272,4 @@ fi
 
 printf 'Demo folder on Desktop: %s\n' "$(basename "$demo_dir")"
 exec python3 "$simulation"
-UBUNTU_DEMO
+)

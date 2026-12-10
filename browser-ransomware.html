@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Ransomware simulation</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      color: #f7f0ee;
+      background: #09100e;
+      --red: #ff777b;
+      --green: #a1efb5;
+      --muted: #a6bbaf;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: clamp(14px, 4vw, 50px);
+      display: grid;
+      place-items: center;
+      background: radial-gradient(ellipse at 12% 45%, #2a151b, transparent 68%);
+    }
+    main { width: min(1200px, 100%); }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+      margin-bottom: 16px;
+    }
+    .alert, .stage {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 5px;
+      font-weight: 700;
+      letter-spacing: .035em;
+    }
+    .alert {
+      color: #ffd8d9;
+      background: #35191e;
+      border: 1px solid #904b53;
+      font-size: clamp(.85rem, 1.5vw, 1.12rem);
+    }
+    .alert::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--red);
+    }
+    .stage {
+      border: 1px solid #435249;
+      color: #d2e4d8;
+      background: #16231d;
+      font-size: .78rem;
+    }
+    .console {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+      gap: 15px;
+    }
+    .warning, .activity {
+      border-radius: 10px;
+      padding: clamp(16px, 3vw, 35px);
+    }
+    .warning {
+      background: #201519;
+      border: 1px solid #805059;
+      border-top: 3px solid var(--red);
+    }
+    .finished .warning {
+      background: #2f141b;
+      border-color: #d24f60;
+    }
+    .activity {
+      background: #101d17;
+      border: 1px solid #3e6651;
+      border-top: 3px solid #71dc99;
+    }
+    .label {
+      margin: 0;
+      color: var(--muted);
+      font-size: .86rem;
+      font-weight: 700;
+      letter-spacing: .08em;
+    }
+    #status { color: var(--red); }
+    h1 {
+      margin: .3em 0 .27em;
+      font-size: clamp(2.5rem, 5.2vw, 4.6rem);
+      white-space: pre-line;
+      line-height: 1;
+      letter-spacing: -.065em;
+    }
+    #notice {
+      margin: 0;
+      color: #d8c1c3;
+      font-size: clamp(.88rem, 1.45vw, 1.05rem);
+      line-height: 1.5;
+    }
+    .countdown {
+      margin-top: 25px;
+      padding-top: 18px;
+      border-top: 1px solid #76414a;
+    }
+    #clock {
+      display: block;
+      color: var(--red);
+      font-weight: 800;
+      font-size: clamp(3.1rem, 7.5vw, 6.35rem);
+      line-height: 1.05;
+      letter-spacing: -.065em;
+      font-variant-numeric: tabular-nums;
+    }
+    .activity-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      color: var(--green);
+    }
+    h2, #count {
+      margin: 0;
+      font-size: clamp(.88rem, 1.5vw, 1.08rem);
+      font-weight: 700;
+    }
+    progress {
+      display: block;
+      width: 100%;
+      height: 8px;
+      margin: 14px 0 9px;
+      border: 0;
+      border-radius: 6px;
+      background: #293f33;
+      color: var(--green);
+      accent-color: var(--green);
+    }
+    progress::-webkit-progress-bar { background: #293f33; border-radius: 6px; }
+    progress::-webkit-progress-value { background: var(--green); border-radius: 6px; }
+    progress::-moz-progress-bar { background: var(--green); border-radius: 6px; }
+    #files {
+      min-height: 292px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    #files li {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      min-height: 36px;
+      border-bottom: 1px solid #2a4135;
+      font-size: clamp(.75rem, 1.35vw, .97rem);
+    }
+    #files li:last-child { border-bottom: 0; }
+    .timestamp { color: #91ad9e; font-variant-numeric: tabular-nums; }
+    .filename { color: var(--green); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .locked { color: var(--red); font-weight: 700; }
+    @media (max-width: 760px) {
+      .console { grid-template-columns: 1fr; }
+      .countdown { margin-top: 15px; padding-top: 14px; }
+    }
+    @media (max-width: 370px) {
+      #files li { grid-template-columns: minmax(0, 1fr) auto; }
+      .timestamp { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="alert">MALWARE INFECTION DETECTED</span>
+      <span class="stage">STAGED DEMO</span>
+    </header>
+    <div class="console">
+      <section class="warning" aria-labelledby="headline">
+        <p class="label" id="status" role="status">FILE LOCKING IN PROGRESS</p>
+        <h1 id="headline">SYSTEM<br>INFECTED</h1>
+        <p id="notice">File access is being restricted.</p>
+        <div class="countdown">
+          <p class="label">TIME REMAINING</p>
+          <time id="clock" role="timer">10:00</time>
+        </div>
+      </section>
+      <section class="activity" aria-labelledby="file-activity">
+        <div class="activity-header">
+          <h2 id="file-activity">FILE ACTIVITY</h2>
+          <span id="count"></span>
+        </div>
+        <progress id="progress" value="0" aria-label="File activity"></progress>
+        <ol id="files" aria-label="Fictional file activity"></ol>
+      </section>
+    </div>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+
+      // This fixed list supplies every path shown on the screen.
+      const sampleFiles = [
+        "Docs/notes.txt", "Docs/budget.csv", "Docs/brief.txt",
+        "Docs/plan.txt", "Docs/tax-2025.pdf", "Docs/schedule.ics",
+        "Work/draft.docx", "Work/orders.csv", "Work/report.pdf",
+        "Work/hours.xlsx", "Work/invoice.pdf", "Work/contacts.csv",
+        "Media/intro.wav", "Media/edit.mp4", "Media/shot-list.txt",
+        "Media/voice.wav", "Media/cover.png", "Media/captions.srt",
+        "Photos/pic-001.jpg", "Photos/pic-002.jpg", "Photos/cover.jpg",
+        "Photos/album.zip", "Photos/family.png", "Photos/trip.jpg",
+        "Projects/ideas.md", "Projects/tasks.txt", "Projects/outline.md",
+        "Projects/plan.csv", "Projects/notes.txt", "Projects/log.txt",
+        "Archive/jan.zip", "Archive/feb.zip", "Archive/mar.zip",
+        "Archive/apr.zip", "Archive/backup.zip", "Archive/index.txt",
+      ];
+      const fileIntervalMs = 150;
+      const visibleRows = 8;
+      const countdownSeconds = 600;
+      const files = document.getElementById("files");
+      const count = document.getElementById("count");
+      const progress = document.getElementById("progress");
+      const clock = document.getElementById("clock");
+      let finishedFiles = 0;
+
+      progress.max = sampleFiles.length;
+      count.textContent = "0 / " + sampleFiles.length + " locked";
+
+      function label(className, text) {
+        const span = document.createElement("span");
+        span.className = className;
+        span.textContent = text;
+        return span;
+      }
+
+      function countdown() {
+        const deadline = performance.now() + countdownSeconds * 1000;
+        const timer = setInterval(() => {
+          const remaining = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+          const minutes = String(Math.floor(remaining / 60)).padStart(2, "0");
+          const seconds = String(remaining % 60).padStart(2, "0");
+          clock.textContent = minutes + ":" + seconds;
+          if (remaining === 0) clearInterval(timer);
+        }, 1000);
+      }
+
+      function showNextFile() {
+        const filename = sampleFiles[finishedFiles];
+        finishedFiles += 1;
+        const elapsed = (finishedFiles * fileIntervalMs / 1000).toFixed(2) + "s";
+        const row = document.createElement("li");
+        row.append(
+          label("timestamp", elapsed),
+          label("filename", "> " + filename + ".locked"),
+          label("locked", "LOCKED"),
+        );
+        files.append(row);
+        if (files.childElementCount > visibleRows) files.firstElementChild.remove();
+        count.textContent = finishedFiles + " / " + sampleFiles.length + " locked";
+        progress.value = finishedFiles;
+
+        if (finishedFiles < sampleFiles.length) {
+          setTimeout(showNextFile, fileIntervalMs);
+          return;
+        }
+
+        document.body.classList.add("finished");
+        document.getElementById("status").textContent = "ACCESS RESTRICTED";
+        document.getElementById("headline").textContent = "YOUR FILES\nARE LOCKED";
+        document.getElementById("notice").textContent = "The files listed on this screen are unavailable.";
+        countdown();
+      }
+
+      setTimeout(showNextFile, 350);
+    })();
+  </script>
+</body>
+</html>

@@ -22,6 +22,7 @@ SVG
 cat > "$simulation" <<'PY'
 """Display the simulated file-lock sequence in a native GTK 3 window."""
 import ctypes as C
+from random import randrange
 
 
 def bind(library, definitions):
@@ -64,6 +65,9 @@ bind(gtk, [
     ("gtk_label_set_xalign", None, Pointer, C.c_float),
     ("gtk_label_set_line_wrap", None, Pointer, Integer),
     ("gtk_label_set_text", None, Pointer, String),
+    ("gtk_button_new_with_label", Pointer, String),
+    ("gtk_button_set_label", None, Pointer, String),
+    ("gtk_widget_set_sensitive", None, Pointer, Integer),
     ("gtk_widget_set_name", None, Pointer, String),
     ("gtk_widget_show_all", None, Pointer),
     ("gtk_widget_get_style_context", Pointer, Pointer),
@@ -101,6 +105,13 @@ CSS = b"""
 #simulation .file-state { color: #a7c5b1; font-size: 17px; }
 #simulation .locked { color: #ff827a; font-weight: bold; }
 #simulation .count { color: #c8f5d7; font-size: 19px; font-weight: bold; }
+#simulation .payment {
+  background-image: none; background-color: #952d39; border-color: #da565e;
+  padding: 8px 14px; box-shadow: none; text-shadow: none; font-weight: bold;
+  font-family: monospace; font-size: 20px;
+}
+#simulation .payment:disabled { background-color: #3c2026; border-color: #69414a; }
+#simulation .payment label { color: #fff0ed; }
 #simulation progressbar trough {
   min-height: 8px; background-image: none; background-color: #20372b;
   border-color: #20372b; box-shadow: none;
@@ -112,9 +123,21 @@ CSS = b"""
 """
 
 SAMPLE_FILES = (
-    "project-notes.txt", "shot-list.txt", "voiceover.txt",
-    "budget.csv", "asset-list.txt", "edit-notes.txt",
+    "Docs/notes.txt", "Docs/budget.csv", "Docs/brief.txt",
+    "Docs/plan.txt", "Docs/tax-2025.pdf", "Docs/schedule.ics",
+    "Work/draft.docx", "Work/orders.csv", "Work/report.pdf",
+    "Work/hours.xlsx", "Work/invoice.pdf", "Work/contacts.csv",
+    "Media/intro.wav", "Media/edit.mp4", "Media/shot-list.txt",
+    "Media/voice.wav", "Media/cover.png", "Media/captions.srt",
+    "Photos/pic-001.jpg", "Photos/pic-002.jpg", "Photos/cover.jpg",
+    "Photos/album.zip", "Photos/family.png", "Photos/trip.jpg",
+    "Projects/ideas.md", "Projects/tasks.txt", "Projects/outline.md",
+    "Projects/plan.csv", "Projects/notes.txt", "Projects/log.txt",
+    "Archive/jan.zip", "Archive/feb.zip", "Archive/mar.zip",
+    "Archive/apr.zip", "Archive/backup.zip", "Archive/index.txt",
 )
+VISIBLE_FILE_ROWS = 8
+FILE_INTERVAL_MS = 150
 HORIZONTAL, VERTICAL = 0, 1
 COUNTDOWN_SECONDS = 10 * 60
 
@@ -186,8 +209,12 @@ class Simulation:
         self.description = label("File access is being restricted.", b"muted")
         gtk.gtk_label_set_line_wrap(self.description, True)
         self.clock = label(countdown_text(self.seconds), b"clock")
+        amount = randrange(2500, 5001, 250)
+        self.payment = gtk.gtk_button_new_with_label(("PAY $" + f"{amount:,}").encode())
+        gtk.gtk_widget_set_sensitive(self.payment, False)
+        style(self.payment, b"payment")
         for widget in (self.status, self.heading, self.description,
-                       label("TIME REMAINING", b"muted"), self.clock):
+                       label("TIME REMAINING", b"muted"), self.clock, self.payment):
             pack(warning, widget)
 
         files = panel(panels, 17)
@@ -198,29 +225,32 @@ class Simulation:
         pack(files, file_header)
         self.progress = gtk.gtk_progress_bar_new()
         pack(files, self.progress)
-        for name in SAMPLE_FILES:
+        for _ in range(VISIBLE_FILE_ROWS):
             row = gtk.gtk_box_new(HORIZONTAL, 8)
-            filename = label("> " + name, b"file")
-            state = label("PENDING", b"file-state")
+            filename = label(" ", b"file")
+            state = label(" ", b"file-state")
+            style(state, b"locked")
             pack(row, filename, True)
             pack(row, state)
             pack(files, row)
             self.file_rows.append((filename, state))
 
         self.close_callback = Signal(self.close)
+        self.payment_callback = Signal(self.show_payment_preview)
         self.file_callback = Timer(self.show_next_file)
         self.clock_callback = Timer(self.tick_clock)
+        gobject.g_signal_connect_data(self.payment, b"clicked", self.payment_callback, None, None, 0)
         gobject.g_signal_connect_data(self.window, b"destroy", self.close_callback, None, None, 0)
 
     def start(self):
-        glib.g_timeout_add(520, self.file_callback, None)
+        glib.g_timeout_add(FILE_INTERVAL_MS, self.file_callback, None)
 
     def show_next_file(self, _data):
-        filename, state = self.file_rows[self.locked]
-        set_text(filename, "> " + SAMPLE_FILES[self.locked] + ".locked")
-        set_text(state, "LOCKED")
-        style(state, b"locked")
         self.locked += 1
+        first_visible = max(0, self.locked - len(self.file_rows))
+        for name, (filename, state) in zip(SAMPLE_FILES[first_visible:self.locked], self.file_rows):
+            set_text(filename, "> " + name + ".locked")
+            set_text(state, "LOCKED")
         set_text(self.count, f"{self.locked} / {len(SAMPLE_FILES)} locked")
         gtk.gtk_progress_bar_set_fraction(self.progress, self.locked / len(SAMPLE_FILES))
         if self.locked < len(SAMPLE_FILES):
@@ -229,8 +259,15 @@ class Simulation:
         set_text(self.status, "ACCESS RESTRICTED")
         set_text(self.heading, "YOUR FILES\nARE LOCKED")
         set_text(self.description, "The files listed on this screen are unavailable.")
+        gtk.gtk_widget_set_sensitive(self.payment, True)
         glib.g_timeout_add(1000, self.clock_callback, None)
         return False
+
+    def show_payment_preview(self, _widget, _data):
+        # Film prop. This handler only changes local text.
+        set_text(self.description, "Staged payment preview. No funds were sent.")
+        gtk.gtk_button_set_label(self.payment, b"PAYMENT PREVIEW")
+        gtk.gtk_widget_set_sensitive(self.payment, False)
 
     def tick_clock(self, _data):
         self.seconds -= 1

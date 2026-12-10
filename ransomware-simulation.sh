@@ -4,12 +4,10 @@
 set -euo pipefail
 
 desktop_dir="$HOME/Desktop"
-mkdir -p "$desktop_dir"
-demo_dir="$(mktemp -d "$desktop_dir/SESSION PROOF.XXXXXX")"
+cache_dir="$HOME/.cache"
+mkdir -p "$desktop_dir" "$cache_dir"
+demo_dir="$(mktemp -d "$cache_dir/desktop-scene.XXXXXX")"
 simulation="$demo_dir/File activity.py"
-
-printf 'Created inside this Ubuntu session at %s.\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
-  > "$demo_dir/Session proof.txt"
 
 cat > "$demo_dir/wallpaper.svg" <<'SVG'
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
@@ -22,7 +20,10 @@ SVG
 cat > "$simulation" <<'PY'
 """Display the simulated file-lock sequence in a native GTK 3 window."""
 import ctypes as C
+from pathlib import Path
 from random import randrange
+from sys import argv, stdout
+from time import strftime
 
 
 def bind(library, definitions):
@@ -140,6 +141,8 @@ VISIBLE_FILE_ROWS = 8
 FILE_INTERVAL_MS = 150
 HORIZONTAL, VERTICAL = 0, 1
 COUNTDOWN_SECONDS = 10 * 60
+DESKTOP_PROPS = ("notes.txt.locked", "budget.csv.locked", "draft.docx.locked")
+TERMINAL_LOCKED = "\033[91mLOCKED\033[0m" if stdout.isatty() else "LOCKED"
 
 
 def set_text(widget, text):
@@ -177,6 +180,15 @@ def panel(parent, spacing, css_class=None):
 def countdown_text(seconds):
     minutes, seconds = divmod(seconds, 60)
     return f"{minutes:02d}:{seconds:02d}"
+
+
+def create_desktop_props(desktop):
+    for name in DESKTOP_PROPS:
+        try:
+            with (desktop / name).open("x", encoding="utf-8") as prop:
+                prop.write("Placeholder created for a staged desktop demo.\n")
+        except FileExistsError:
+            continue
 
 
 class Simulation:
@@ -246,6 +258,7 @@ class Simulation:
         glib.g_timeout_add(FILE_INTERVAL_MS, self.file_callback, None)
 
     def show_next_file(self, _data):
+        current = SAMPLE_FILES[self.locked]
         self.locked += 1
         first_visible = max(0, self.locked - len(self.file_rows))
         for name, (filename, state) in zip(SAMPLE_FILES[first_visible:self.locked], self.file_rows):
@@ -253,6 +266,10 @@ class Simulation:
             set_text(state, "LOCKED")
         set_text(self.count, f"{self.locked} / {len(SAMPLE_FILES)} locked")
         gtk.gtk_progress_bar_set_fraction(self.progress, self.locked / len(SAMPLE_FILES))
+        try:
+            print(f"[{strftime('%H:%M:%S')}] {TERMINAL_LOCKED}  {current}.locked", flush=True)
+        except OSError:
+            pass
         if self.locked < len(SAMPLE_FILES):
             return True
         gtk.gtk_style_context_add_class(self.window_style, b"finished")
@@ -278,9 +295,10 @@ class Simulation:
         gtk.gtk_main_quit()
 
 
-def main():
+def main(desktop):
     if not gtk.gtk_init_check(None, None):
         raise SystemExit("Open Terminal from inside the Ubuntu desktop and run the launcher there.")
+    create_desktop_props(desktop)
     provider = gtk.gtk_css_provider_new()
     gtk.gtk_css_provider_load_from_data(provider, CSS, -1, None)
     gtk.gtk_style_context_add_provider_for_screen(gdk.gdk_screen_get_default(), provider, 600)
@@ -291,7 +309,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(Path(argv[1]))
 PY
 
 # Set the demo wallpaper in the current desktop session.
@@ -307,6 +325,5 @@ if command -v xfconf-query >/dev/null 2>&1 &&
   done <<< "$backdrop_properties"
 fi
 
-printf 'Demo folder on Desktop: %s\n' "$(basename "$demo_dir")"
-exec python3 "$simulation"
+exec python3 "$simulation" "$desktop_dir"
 )
